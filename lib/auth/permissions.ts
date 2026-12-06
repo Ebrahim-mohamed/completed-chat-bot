@@ -2,8 +2,7 @@ import type { UserRole } from "./types";
 
 export const ALL_ROLES: UserRole[] = [
   "agent",
-  "quality",
-  "supervisor",
+ 
   "it",
   "admin",
 ];
@@ -11,8 +10,7 @@ export const ALL_ROLES: UserRole[] = [
 export const ROLE_LABEL: Record<UserRole, string> = {
   admin: "Admin",
   it: "IT",
-  quality: "Quality",
-  supervisor: "Supervisor",
+ 
   agent: "Agent",
 };
 
@@ -23,16 +21,14 @@ export function normalizeRole(value: unknown): UserRole {
 
 // Update data: quality, it (admin = full access).
 export function canUpdateData(role: UserRole): boolean {
-  return role === "admin" || role === "it" || role === "quality";
+  return role === "admin" || role === "it" ;
 }
 
 // Reports: supervisor, quality, it (admin = full access).
 export function canViewReports(role: UserRole): boolean {
   return (
     role === "admin" ||
-    role === "it" ||
-    role === "quality" ||
-    role === "supervisor"
+    role === "it" 
   );
 }
 
@@ -43,8 +39,8 @@ export function canManageUsers(role: UserRole): boolean {
 
 // Roles the caller may create. Only admin creates admins.
 export function creatableRoles(role: UserRole): UserRole[] {
-  if (role === "admin") return ["agent", "quality", "supervisor", "it", "admin"];
-  if (role === "it") return ["agent", "quality", "supervisor", "it"];
+  if (role === "admin") return ["agent", "it", "admin"];
+  if (role === "it") return ["agent", "it"];
   return [];
 }
 

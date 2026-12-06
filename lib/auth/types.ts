@@ -1,4 +1,4 @@
-export type UserRole = "admin" | "it" | "quality" | "supervisor" | "agent";
+export type UserRole = "admin" | "it"  | "agent";
 
 // A user as the backend returns it.
 export interface BackendUser {
