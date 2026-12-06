@@ -1,10 +1,9 @@
-import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
-import { verifySession, SESSION_COOKIE_NAME } from "@/lib/auth/jwt";
 import { ADMIN_API_KEY, ANALYTICS_DASHBOARD_ENDPOINT } from "@/lib/backendConfig";
-import { listAgents } from "@/lib/auth/users";
+import { requirePageSession } from "@/lib/auth/pageSession";
+import { canViewReports, normalizeRole, ROLE_LABEL } from "@/lib/auth/permissions";
+import { fetchAllUsers } from "@/lib/usersApi";
 import AppNav from "@/components/AppNav";
-import UserHistory from "@/components/UserHistory";
+import UserHistory, { type HistoryUserOption } from "@/components/UserHistory";
 import type {
   AnalyticsItem,
   DashboardAnalytics,
@@ -212,18 +211,8 @@ function ListTable({
 }
 
 export default async function ReportsPage({ searchParams }: ReportsPageProps) {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  const session = token ? await verifySession(token) : null;
-
-  if (!session) {
-    redirect("/login");
-  }
-
-  // Reports are only for the IT role.
-  if (session.role !== "it") {
-    redirect("/");
-  }
+  // Reports: supervisor, quality, it (and admin).
+  const session = await requirePageSession({ allow: canViewReports });
 
   const query = parseQuery((await searchParams) ?? {});
 
@@ -300,11 +289,20 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
       ]
     : [];
 
-  const historyAgents = listAgents().map((a) => ({
-    user_id: a.user_id,
-    username: a.username,
-    displayName: a.displayName,
-  }));
+  // Users for the history dropdown. The backend lets only admin and it list
+  // users; for other roles (or if the call fails) the list stays empty and the
+  // "Other user ID..." option is used.
+  let historyUsers: HistoryUserOption[] = [];
+
+  try {
+    historyUsers = (await fetchAllUsers(session.token)).map((u) => ({
+      user_id: u.id,
+      name: `${u.first_name} ${u.second_name}`.trim(),
+      role: ROLE_LABEL[normalizeRole(u.role)],
+    }));
+  } catch (error) {
+    console.error("[Reports] Failed to load users:", error);
+  }
 
   return (
     <main className="flex min-h-screen flex-col bg-surface">
@@ -490,7 +488,7 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
           </div>
         )}
 
-        <UserHistory agents={historyAgents} />
+        <UserHistory users={historyUsers} />
       </div>
     </main>
   );

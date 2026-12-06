@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import type { ThreadListResponse, ThreadSummary } from "@/lib/types";
+import type {
+  ThreadDetailResponse,
+  ThreadListResponse,
+  ThreadSummary,
+} from "@/lib/types";
 import { ApiError, readApiError } from "@/lib/apiError";
 
 const PAGE_LIMIT = 30;
@@ -17,6 +21,8 @@ interface ThreadGroup {
 }
 
 interface ChatSidebarProps {
+  // Pins are saved in this browser, per user.
+  userId: string;
   activeThreadId: string;
   // Increase this number to reload page 1 (e.g. after a message is sent).
   refreshKey: number;
@@ -92,7 +98,27 @@ async function fetchPage(cursor: string | null): Promise<ThreadListResponse> {
   throw new ApiError("Request failed.", 500);
 }
 
+function PinIcon({ filled }: { filled?: boolean }) {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill={filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 17v5" />
+      <path d="M9 3h6l-1 7 3 3v2H7v-2l3-3-1-7z" />
+    </svg>
+  );
+}
+
 export default function ChatSidebar({
+  userId,
   activeThreadId,
   refreshKey,
   disabled,
@@ -121,9 +147,48 @@ export default function ChatSidebar({
   const [deleteTarget, setDeleteTarget] = useState<ThreadSummary | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  // Pinned chats: ids saved in this browser (newest pin first), plus the
+  // summaries of pinned chats that are not on the loaded pages yet.
+  const [pinnedIds, setPinnedIds] = useState<string[]>([]);
+  const [pinsLoaded, setPinsLoaded] = useState(false);
+  const [pinnedExtra, setPinnedExtra] = useState<Record<string, ThreadSummary>>(
+    {}
+  );
+
   const listRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const requestRef = useRef(0);
+
+  const pinKey = `pinned_chats:${userId}`;
+
+  // Load this user's pins.
+  useEffect(() => {
+    let ids: string[] = [];
+
+    try {
+      const raw = window.localStorage.getItem(pinKey);
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) {
+        ids = parsed.filter((x): x is string => typeof x === "string");
+      }
+    } catch {
+      ids = [];
+    }
+
+    setPinnedIds(ids);
+    setPinsLoaded(true);
+  }, [pinKey]);
+
+  // Save the pins whenever they change.
+  useEffect(() => {
+    if (!pinsLoaded) return;
+
+    try {
+      window.localStorage.setItem(pinKey, JSON.stringify(pinnedIds));
+    } catch {
+      // Storage may be blocked; pins then last until the page is closed.
+    }
+  }, [pinnedIds, pinsLoaded, pinKey]);
 
   // Page 1 (first load, and every time refreshKey changes).
   const loadFirstPage = useCallback(async () => {
@@ -149,6 +214,52 @@ export default function ChatSidebar({
   useEffect(() => {
     void loadFirstPage();
   }, [refreshKey, loadFirstPage]);
+
+  // Pinned chats that are not on the loaded pages: fetch their summaries so
+  // they can still be shown at the top. A chat that no longer exists is unpinned.
+  useEffect(() => {
+    if (isLoading || !pinsLoaded) return;
+
+    const loaded = new Set(items.map((t) => t.thread_id));
+    const missing = pinnedIds.filter((id) => !loaded.has(id));
+
+    if (missing.length === 0) return;
+
+    let cancelled = false;
+
+    async function fetchMissing() {
+      for (const id of missing) {
+        try {
+          const res = await fetch(
+            `/api/chats/${encodeURIComponent(id)}?limit=1`,
+            { cache: "no-store" }
+          );
+
+          if (cancelled) return;
+
+          if (res.status === 404) {
+            setPinnedIds((prev) => prev.filter((x) => x !== id));
+            continue;
+          }
+
+          if (!res.ok) continue;
+
+          const data = (await res.json()) as ThreadDetailResponse;
+          if (cancelled) return;
+
+          setPinnedExtra((prev) => ({ ...prev, [id]: data.thread }));
+        } catch {
+          // Try again on the next refresh.
+        }
+      }
+    }
+
+    void fetchMissing();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [items, pinnedIds, isLoading, pinsLoaded, refreshKey]);
 
   // Next page (infinite scroll).
   async function loadMore() {
@@ -229,6 +340,24 @@ export default function ChatSidebar({
 
   function removeLocally(threadId: string) {
     setItems((prev) => prev.filter((t) => t.thread_id !== threadId));
+    setPinnedIds((prev) => prev.filter((id) => id !== threadId));
+    setPinnedExtra((prev) => {
+      if (!(threadId in prev)) return prev;
+      const next = { ...prev };
+      delete next[threadId];
+      return next;
+    });
+  }
+
+  // ----- Pin -----
+
+  function togglePin(threadId: string) {
+    setMenuOpenId(null);
+    setPinnedIds((prev) =>
+      prev.includes(threadId)
+        ? prev.filter((id) => id !== threadId)
+        : [threadId, ...prev]
+    );
   }
 
   // ----- Rename -----
@@ -285,6 +414,11 @@ export default function ChatSidebar({
 
       setItems((prev) =>
         prev.map((t) => (t.thread_id === updated.thread_id ? updated : t))
+      );
+      setPinnedExtra((prev) =>
+        updated.thread_id in prev
+          ? { ...prev, [updated.thread_id]: updated }
+          : prev
       );
       onRenamed(updated.thread_id, updated.title);
       cancelRename();
@@ -353,7 +487,161 @@ export default function ChatSidebar({
     }
   }
 
-  const groups = groupThreads(items);
+  // Pinned chats first (newest pin first), then the rest grouped by date.
+  const itemsById = new Map(items.map((t) => [t.thread_id, t]));
+  const pinnedThreads = pinnedIds
+    .map((id) => itemsById.get(id) ?? pinnedExtra[id])
+    .filter((t): t is ThreadSummary => Boolean(t));
+  const pinnedSet = new Set(pinnedIds);
+  const groups = groupThreads(items.filter((t) => !pinnedSet.has(t.thread_id)));
+
+  function renderThread(thread: ThreadSummary) {
+    const isActive = thread.thread_id === activeThreadId;
+    const isPinned = pinnedSet.has(thread.thread_id);
+
+    if (renamingId === thread.thread_id) {
+      return (
+        <li key={thread.thread_id} className="px-1 py-1">
+          <input
+            autoFocus
+            dir="auto"
+            value={renameValue}
+            onChange={(e) => {
+              setRenameValue(e.target.value);
+              setRenameError(null);
+            }}
+            onKeyDown={(e) => handleRenameKeyDown(e, thread)}
+            disabled={isRenaming}
+            aria-label="Chat title"
+            className="w-full rounded-lg border border-border bg-panel px-3 py-2 text-sm text-textPrimary outline-none focus:border-accent disabled:opacity-60"
+          />
+
+          {renameError && (
+            <p className="mt-1 text-xs text-red-300">{renameError}</p>
+          )}
+
+          <div className="mt-1 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={cancelRename}
+              disabled={isRenaming}
+              className="rounded-lg px-3 py-1 text-xs text-textMuted transition-colors hover:bg-panelAlt disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void submitRename(thread)}
+              disabled={isRenaming}
+              className="rounded-lg bg-accent px-3 py-1 text-xs text-white transition-colors hover:bg-accentHover disabled:opacity-50"
+            >
+              {isRenaming ? "Saving..." : "Save"}
+            </button>
+          </div>
+        </li>
+      );
+    }
+
+    return (
+      <li key={thread.thread_id}>
+        <div
+          className={`flex items-center gap-1 rounded-lg px-2 transition-colors ${
+            isActive ? "bg-panelAlt" : "hover:bg-panelAlt/60"
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => onSelect(thread)}
+            disabled={disabled}
+            title={thread.title}
+            className="min-w-0 flex-1 py-2 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <span className="flex items-center gap-1.5">
+              {isPinned && (
+                <span className="shrink-0 text-accent">
+                  <PinIcon filled />
+                </span>
+              )}
+              <span
+                dir="auto"
+                style={{ textAlign: "start" }}
+                className="block min-w-0 flex-1 truncate text-sm text-textPrimary"
+              >
+                {thread.title}
+              </span>
+            </span>
+
+            {thread.last_message_preview && (
+              <span
+                dir="auto"
+                style={{ textAlign: "start" }}
+                className="mt-0.5 block truncate text-xs text-textMuted"
+              >
+                {thread.last_message_preview}
+              </span>
+            )}
+          </button>
+
+          <div className="relative shrink-0" data-chat-menu>
+            <button
+              type="button"
+              onClick={() =>
+                setMenuOpenId((prev) =>
+                  prev === thread.thread_id ? null : thread.thread_id
+                )
+              }
+              disabled={disabled}
+              aria-label="Chat options"
+              aria-haspopup="true"
+              aria-expanded={menuOpenId === thread.thread_id}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-textMuted transition-colors hover:bg-panel hover:text-textPrimary disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <circle cx="5" cy="12" r="1.8" fill="currentColor" />
+                <circle cx="12" cy="12" r="1.8" fill="currentColor" />
+                <circle cx="19" cy="12" r="1.8" fill="currentColor" />
+              </svg>
+            </button>
+
+            {menuOpenId === thread.thread_id && (
+              <div className="absolute right-0 top-full z-20 mt-1 w-36 overflow-hidden rounded-xl border border-border bg-panel shadow-lg">
+                <button
+                  type="button"
+                  onClick={() => togglePin(thread.thread_id)}
+                  className="flex w-full items-center px-3 py-2 text-left text-sm text-textPrimary transition-colors hover:bg-panelAlt"
+                >
+                  {isPinned ? "Unpin" : "Pin"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startRename(thread)}
+                  className="flex w-full items-center px-3 py-2 text-left text-sm text-textPrimary transition-colors hover:bg-panelAlt"
+                >
+                  Rename
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpenId(null);
+                    setDeleteTarget(thread);
+                  }}
+                  className="flex w-full items-center px-3 py-2 text-left text-sm text-red-400 transition-colors hover:bg-panelAlt"
+                >
+                  Delete
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </li>
+    );
+  }
 
   return (
     <>
@@ -454,10 +742,26 @@ export default function ChatSidebar({
             </p>
           )}
 
-          {!isLoading && !error && items.length === 0 && (
-            <p className="mt-6 text-center text-sm text-textMuted">
-              No chats yet
-            </p>
+          {!isLoading &&
+            !error &&
+            items.length === 0 &&
+            pinnedThreads.length === 0 && (
+              <p className="mt-6 text-center text-sm text-textMuted">
+                No chats yet
+              </p>
+            )}
+
+          {pinnedThreads.length > 0 && (
+            <div className="mt-4">
+              <p className="flex items-center gap-1.5 px-2 pb-1 text-xs font-medium uppercase tracking-wide text-textMuted">
+                <PinIcon />
+                Pinned
+              </p>
+
+              <ul className="flex flex-col gap-0.5">
+                {pinnedThreads.map((thread) => renderThread(thread))}
+              </ul>
+            </div>
           )}
 
           {groups.map((group) => (
@@ -467,142 +771,7 @@ export default function ChatSidebar({
               </p>
 
               <ul className="flex flex-col gap-0.5">
-                {group.items.map((thread) => {
-                  const isActive = thread.thread_id === activeThreadId;
-
-                  if (renamingId === thread.thread_id) {
-                    return (
-                      <li key={thread.thread_id} className="px-1 py-1">
-                        <input
-                          autoFocus
-                          dir="auto"
-                          value={renameValue}
-                          onChange={(e) => {
-                            setRenameValue(e.target.value);
-                            setRenameError(null);
-                          }}
-                          onKeyDown={(e) => handleRenameKeyDown(e, thread)}
-                          disabled={isRenaming}
-                          aria-label="Chat title"
-                          className="w-full rounded-lg border border-border bg-panel px-3 py-2 text-sm text-textPrimary outline-none focus:border-accent disabled:opacity-60"
-                        />
-
-                        {renameError && (
-                          <p className="mt-1 text-xs text-red-300">
-                            {renameError}
-                          </p>
-                        )}
-
-                        <div className="mt-1 flex justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={cancelRename}
-                            disabled={isRenaming}
-                            className="rounded-lg px-3 py-1 text-xs text-textMuted transition-colors hover:bg-panelAlt disabled:opacity-50"
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void submitRename(thread)}
-                            disabled={isRenaming}
-                            className="rounded-lg bg-accent px-3 py-1 text-xs text-white transition-colors hover:bg-accentHover disabled:opacity-50"
-                          >
-                            {isRenaming ? "Saving..." : "Save"}
-                          </button>
-                        </div>
-                      </li>
-                    );
-                  }
-
-                  return (
-                    <li key={thread.thread_id}>
-                      <div
-                        className={`flex items-center gap-1 rounded-lg px-2 transition-colors ${
-                          isActive ? "bg-panelAlt" : "hover:bg-panelAlt/60"
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => onSelect(thread)}
-                          disabled={disabled}
-                          title={thread.title}
-                          className="min-w-0 flex-1 py-2 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          <span
-                            dir="auto"
-                            style={{ textAlign: "start" }}
-                            className="block truncate text-sm text-textPrimary"
-                          >
-                            {thread.title}
-                          </span>
-
-                          {thread.last_message_preview && (
-                            <span
-                              dir="auto"
-                              style={{ textAlign: "start" }}
-                              className="mt-0.5 block truncate text-xs text-textMuted"
-                            >
-                              {thread.last_message_preview}
-                            </span>
-                          )}
-                        </button>
-
-                        <div className="relative shrink-0" data-chat-menu>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setMenuOpenId((prev) =>
-                                prev === thread.thread_id
-                                  ? null
-                                  : thread.thread_id
-                              )
-                            }
-                            disabled={disabled}
-                            aria-label="Chat options"
-                            aria-haspopup="true"
-                            aria-expanded={menuOpenId === thread.thread_id}
-                            className="flex h-8 w-8 items-center justify-center rounded-full text-textMuted transition-colors hover:bg-panel hover:text-textPrimary disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            <svg
-                              width="16"
-                              height="16"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              xmlns="http://www.w3.org/2000/svg"
-                            >
-                              <circle cx="5" cy="12" r="1.8" fill="currentColor" />
-                              <circle cx="12" cy="12" r="1.8" fill="currentColor" />
-                              <circle cx="19" cy="12" r="1.8" fill="currentColor" />
-                            </svg>
-                          </button>
-
-                          {menuOpenId === thread.thread_id && (
-                            <div className="absolute right-0 top-full z-20 mt-1 w-36 overflow-hidden rounded-xl border border-border bg-panel shadow-lg">
-                              <button
-                                type="button"
-                                onClick={() => startRename(thread)}
-                                className="flex w-full items-center px-3 py-2 text-left text-sm text-textPrimary transition-colors hover:bg-panelAlt"
-                              >
-                                Rename
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setMenuOpenId(null);
-                                  setDeleteTarget(thread);
-                                }}
-                                className="flex w-full items-center px-3 py-2 text-left text-sm text-red-400 transition-colors hover:bg-panelAlt"
-                              >
-                                Delete
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </li>
-                  );
-                })}
+                {group.items.map((thread) => renderThread(thread))}
               </ul>
             </div>
           ))}

@@ -23,6 +23,7 @@ import type {
   VoiceResponseBody,
 } from "@/lib/types";
 import type { UserRole } from "@/lib/auth/types";
+import { canUpdateData } from "@/lib/auth/permissions";
 import { ApiError, readApiError } from "@/lib/apiError";
 
 const SESSION_STORAGE_KEY = "chat_session_id";
@@ -50,10 +51,9 @@ const useIsomorphicLayoutEffect =
 
 export interface ChatUser {
   name: string;
-  username: string;
   role: UserRole;
-  client_id: string;
-  user_id: number;
+  // The backend user id, a string such as "1".
+  user_id: string;
 }
 
 // The backend needs a filename with an extension.
@@ -466,7 +466,7 @@ export default function ChatClient({ user }: { user: ChatUser }) {
     try {
       const form = new FormData();
       form.append("session_id", threadId);
-      form.append("user_id", String(user.user_id));
+      form.append("user_id", user.user_id);
       form.append("brand_filter", brandFilter);
       form.append("audience", audience);
       form.append(
@@ -546,11 +546,12 @@ export default function ChatClient({ user }: { user: ChatUser }) {
       <AppNav
         userName={user.name}
         role={user.role}
-        extra={user.role === "admin" ? <UpdateDataButton /> : undefined}
+        extra={canUpdateData(user.role) ? <UpdateDataButton /> : undefined}
       />
 
       <div className="flex min-h-0 flex-1">
         <ChatSidebar
+          userId={user.user_id}
           activeThreadId={sessionId}
           refreshKey={refreshKey}
           disabled={isSending}

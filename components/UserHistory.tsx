@@ -14,10 +14,11 @@ import { ApiError, readApiError } from "@/lib/apiError";
 import { arabicFont } from "@/lib/fonts";
 import "./markdown.css";
 
-export interface HistoryAgentOption {
-  user_id: number;
-  username: string;
-  displayName: string;
+export interface HistoryUserOption {
+  // The backend user id, a string such as "3".
+  user_id: string;
+  name: string;
+  role: string;
 }
 
 const MANUAL = "__manual__";
@@ -89,12 +90,12 @@ function groupTurns(turns: UserHistoryTurn[]): TurnGroup[] {
 }
 
 export default function UserHistory({
-  agents,
+  users,
 }: {
-  agents: HistoryAgentOption[];
+  users: HistoryUserOption[];
 }) {
   const [selected, setSelected] = useState<string>(
-    agents[0] ? String(agents[0].user_id) : MANUAL
+    users[0] ? users[0].user_id : MANUAL
   );
   const [manualId, setManualId] = useState("");
   const [dateFrom, setDateFrom] = useState("");
@@ -145,7 +146,7 @@ export default function UserHistory({
     const userId = resolveUserId();
 
     if (!userId) {
-      setError("Choose an agent or type a user ID.");
+      setError("Choose a user or type a user ID.");
       return;
     }
 
@@ -232,30 +233,30 @@ export default function UserHistory({
       : turns.filter((t) => t.session_id === sessionFilter);
   const groups = groupTurns(visibleTurns);
 
-  const selectedAgent = agents.find((a) => String(a.user_id) === loadedUserId);
+  const selectedUser = users.find((u) => u.user_id === loadedUserId);
 
   return (
     <section className="mt-10">
       <div className="mb-4">
         <h2 className="text-xl font-semibold text-textPrimary">
-          Agent history
+          User history
         </h2>
         <p className="mt-1 text-sm text-textMuted">
-          Every conversation of one agent, turn by turn.
+          Every conversation of one user, turn by turn.
         </p>
       </div>
 
       <div className="mb-6 grid grid-cols-1 gap-3 rounded-2xl border border-border bg-panel p-4 sm:grid-cols-2 lg:grid-cols-4">
         <div>
-          <label className="mb-1 block text-xs text-textMuted">Agent</label>
+          <label className="mb-1 block text-xs text-textMuted">User</label>
           <select
             value={selected}
             onChange={(e) => setSelected(e.target.value)}
             className="w-full rounded-lg border border-border bg-panelAlt px-3 py-2 text-sm text-textPrimary outline-none focus:border-accent"
           >
-            {agents.map((agent) => (
-              <option key={agent.user_id} value={String(agent.user_id)}>
-                {agent.displayName} ({agent.username}) · ID {agent.user_id}
+            {users.map((user) => (
+              <option key={user.user_id} value={user.user_id}>
+                {user.name} ({user.role}) · ID {user.user_id}
               </option>
             ))}
             <option value={MANUAL}>Other user ID...</option>
@@ -323,11 +324,13 @@ export default function UserHistory({
         <>
           <div className="mb-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
             <div className="rounded-2xl border border-border bg-panel p-4">
-              <p className="text-xs text-textMuted">Agent</p>
-              <p className="mt-2 break-words text-base font-semibold text-textPrimary">
-                {selectedAgent
-                  ? selectedAgent.displayName
-                  : `User ${loadedUserId}`}
+              <p className="text-xs text-textMuted">User</p>
+              <p
+                dir="auto"
+                style={{ textAlign: "start" }}
+                className="mt-2 break-words text-base font-semibold text-textPrimary"
+              >
+                {selectedUser ? selectedUser.name : `User ${loadedUserId}`}
               </p>
             </div>
             <div className="rounded-2xl border border-border bg-panel p-4">

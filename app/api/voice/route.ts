@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifySession, SESSION_COOKIE_NAME } from "@/lib/auth/jwt";
-import { VOICE_ENDPOINT, ADMIN_API_KEY } from "@/lib/backendConfig";
+import {
+  VOICE_ENDPOINT,
+  ADMIN_API_KEY,
+  CLIENT_ID,
+} from "@/lib/backendConfig";
 import type { VoiceResponseBody } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -59,22 +63,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (
-    !userIdRaw ||
-    typeof userIdRaw !== "string" ||
-    !Number.isInteger(Number(userIdRaw))
-  ) {
+  if (!userIdRaw || typeof userIdRaw !== "string" || !userIdRaw.trim()) {
     return NextResponse.json(
-      { error: "'user_id' is required and must be a number." },
+      { error: "'user_id' is required and must be a string." },
       { status: 400 }
     );
   }
 
-  const userId = Number(userIdRaw);
-
   // The browser sends user_id, but it must match the logged-in session so one
   // user can't act as another.
-  if (userId !== session.user_id) {
+  if (userIdRaw.trim() !== session.user_id) {
     return NextResponse.json(
       { error: "'user_id' does not match the logged-in user." },
       { status: 403 }
@@ -131,10 +129,10 @@ export async function POST(req: NextRequest) {
 
   const forwarded = new FormData();
   forwarded.append("session_id", sessionId);
-  forwarded.append("user_id", String(userId));
+  // Always the logged-in user's id, taken from the verified session.
+  forwarded.append("user_id", session.user_id);
   forwarded.append("audience", audience);
-  // client_id comes from the verified session, never from the browser.
-  forwarded.append("client_id", session.client_id);
+  forwarded.append("client_id", CLIENT_ID);
   forwarded.append("audio", audio, filename);
   if (brandFilter) {
     forwarded.append("brand_filter", brandFilter);

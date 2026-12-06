@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifySession, SESSION_COOKIE_NAME } from "@/lib/auth/jwt";
+import { canUpdateData } from "@/lib/auth/permissions";
 import { ADMIN_API_KEY } from "@/lib/backendConfig";
 
 const SYNC_TIMEOUT_MS = 30000;
@@ -12,8 +13,8 @@ function fail(message: string, status: number): NextResponse {
   return NextResponse.json({ error: message, detail: message }, { status });
 }
 
-// Calls the Raylab sync API for an admin. The admin API key is added here, on
-// the server only. Only the "admin" role may use it.
+// Calls the Raylab sync API for a user who may update data (quality, it,
+// admin). The admin API key is added here, on the server only.
 export async function callSyncBackend(
   req: NextRequest,
   url: string,
@@ -26,7 +27,7 @@ export async function callSyncBackend(
     return fail("Not authenticated.", 401);
   }
 
-  if (session.role !== "admin") {
+  if (!canUpdateData(session.role)) {
     return fail("Forbidden.", 403);
   }
 

@@ -15,7 +15,8 @@ export interface ChatMessage {
 export interface ChatRequestBody {
   message: string;
   session_id: string;
-  user_id: number;
+  // The backend user id, a string such as "1".
+  user_id: string;
   brand_filter?: string;
   audience?: Audience;
 }

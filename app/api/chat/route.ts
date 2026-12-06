@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifySession, SESSION_COOKIE_NAME } from "@/lib/auth/jwt";
-import { CHAT_ENDPOINT, ADMIN_API_KEY } from "@/lib/backendConfig";
+import {
+  CHAT_ENDPOINT,
+  ADMIN_API_KEY,
+  CLIENT_ID,
+} from "@/lib/backendConfig";
 import type { ChatRequestBody, ChatResponseBody } from "@/lib/types";
 
 const VALID_AUDIENCES = ["agent", "patient"];
@@ -48,16 +52,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (typeof user_id !== "number" || !Number.isInteger(user_id)) {
+  if (typeof user_id !== "string" || !user_id.trim()) {
     return NextResponse.json(
-      { error: "'user_id' is required and must be a number." },
+      { error: "'user_id' is required and must be a string." },
       { status: 400 }
     );
   }
 
   // The browser sends user_id, but it must match the logged-in session so one
   // user can't act as another.
-  if (user_id !== session.user_id) {
+  if (user_id.trim() !== session.user_id) {
     return NextResponse.json(
       { error: "'user_id' does not match the logged-in user." },
       { status: 403 }
@@ -90,11 +94,10 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({
         session_id,
         message,
-        user_id,
+        // Always the logged-in user's id, taken from the verified session.
+        user_id: session.user_id,
         audience: forwardedAudience,
-        // client_id comes from the verified session, never trusted from the
-        // browser, so it can't be spoofed by editing the request body.
-        client_id: session.client_id,
+        client_id: CLIENT_ID,
         ...(forwardedBrandFilter ? { brand_filter: forwardedBrandFilter } : {}),
       }),
       cache: "no-store",

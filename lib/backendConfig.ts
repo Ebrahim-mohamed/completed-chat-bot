@@ -2,6 +2,14 @@
 export const BACKEND_BASE_URL = "http://localhost:8000";
 export const ADMIN_API_KEY = "raylab-admin-test-key";
 
+// The API key decides the client, but chat/voice have always been sent this
+// value, so it is kept for them.
+export const CLIENT_ID = "raylab";
+
+// Auth + users (needs USER_AUTH_ENABLED=true on the backend).
+export const AUTH_LOGIN_ENDPOINT = `${BACKEND_BASE_URL}/api/auth/login`;
+export const USERS_ENDPOINT = `${BACKEND_BASE_URL}/api/users`;
+
 export const CHAT_ENDPOINT = `${BACKEND_BASE_URL}/api/whatsapp/chat`;
 
 export const VOICE_ENDPOINT = `${BACKEND_BASE_URL}/api/whatsapp/voice`;

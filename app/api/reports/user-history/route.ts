@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifySession, SESSION_COOKIE_NAME } from "@/lib/auth/jwt";
+import { canViewReports } from "@/lib/auth/permissions";
 import {
   ADMIN_API_KEY,
   ANALYTICS_USER_HISTORY_ENDPOINT,
@@ -16,12 +17,12 @@ function isValidDate(value: string): boolean {
 }
 
 // GET /api/reports/user-history?user_id=&limit=&session_id=&date_from=&date_to=&before=
-// IT only. The admin API key is added here, on the server.
+// For roles that may see reports. The admin API key is added here, on the server.
 export async function GET(req: NextRequest) {
   const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
   const session = token ? await verifySession(token) : null;
 
-  if (!session || session.role !== "it") {
+  if (!session || !canViewReports(session.role)) {
     return NextResponse.json({ error: "Forbidden." }, { status: 403 });
   }
 

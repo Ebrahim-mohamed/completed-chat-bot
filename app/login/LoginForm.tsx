@@ -7,7 +7,8 @@ export default function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const [username, setUsername] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [secondName, setSecondName] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -21,16 +22,28 @@ export default function LoginForm() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({
+          first_name: firstName,
+          second_name: secondName,
+          password,
+        }),
       });
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data?.error ?? "Invalid username or password.");
+        throw new Error(data?.error ?? "Invalid name or password.");
       }
 
-      const next = searchParams.get("next") || "/";
-      router.push(next);
+      const data = await res.json();
+
+      // Only follow a path on this site.
+      const requested = searchParams.get("next") || "/";
+      const next =
+        requested.startsWith("/") && !requested.startsWith("//")
+          ? requested
+          : "/";
+
+      router.push(data?.must_change_password ? "/change-password" : next);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed.");
@@ -52,11 +65,24 @@ export default function LoginForm() {
           Use your account to continue.
         </p>
 
-        <label className="mb-1 block text-sm text-textMuted">Username</label>
+        <label className="mb-1 block text-sm text-textMuted">First name</label>
         <input
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
+          value={firstName}
+          onChange={(e) => setFirstName(e.target.value)}
           autoFocus
+          autoComplete="given-name"
+          dir="auto"
+          className="mb-4 w-full rounded-lg border border-border bg-panelAlt px-3 py-2 text-sm text-textPrimary outline-none focus:border-accent"
+        />
+
+        <label className="mb-1 block text-sm text-textMuted">
+          Second name
+        </label>
+        <input
+          value={secondName}
+          onChange={(e) => setSecondName(e.target.value)}
+          autoComplete="family-name"
+          dir="auto"
           className="mb-4 w-full rounded-lg border border-border bg-panelAlt px-3 py-2 text-sm text-textPrimary outline-none focus:border-accent"
         />
 
@@ -65,6 +91,7 @@ export default function LoginForm() {
           type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
+          autoComplete="current-password"
           className="mb-4 w-full rounded-lg border border-border bg-panelAlt px-3 py-2 text-sm text-textPrimary outline-none focus:border-accent"
         />
 
@@ -72,7 +99,9 @@ export default function LoginForm() {
 
         <button
           type="submit"
-          disabled={loading || !username || !password}
+          disabled={
+            loading || !firstName.trim() || !secondName.trim() || !password
+          }
           className="w-full rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-accentHover disabled:cursor-not-allowed disabled:opacity-50"
         >
           {loading ? "Signing in..." : "Sign in"}

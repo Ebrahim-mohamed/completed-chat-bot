@@ -21,10 +21,7 @@ export async function callHistoryBackend(
   session: SessionPayload,
   options: HistoryCallOptions
 ): Promise<NextResponse> {
-  if (
-    typeof session.user_id !== "number" ||
-    !Number.isInteger(session.user_id)
-  ) {
+  if (typeof session.user_id !== "string" || !session.user_id) {
     return NextResponse.json(
       { error: "Your session has no user id. Please log out and log in again." },
       { status: 401 }
@@ -33,7 +30,7 @@ export async function callHistoryBackend(
 
   const headers: Record<string, string> = {
     "X-Admin-Api-Key": ADMIN_API_KEY,
-    "X-User-Id": String(session.user_id),
+    "X-User-Id": session.user_id,
   };
 
   if (options.body !== undefined) {

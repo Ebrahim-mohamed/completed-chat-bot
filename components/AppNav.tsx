@@ -4,18 +4,17 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import type { UserRole } from "@/lib/auth/types";
+import {
+  ROLE_LABEL,
+  canManageUsers,
+  canViewReports,
+} from "@/lib/auth/permissions";
 
 interface AppNavProps {
   userName: string;
   role: UserRole;
   extra?: ReactNode;
 }
-
-const ROLE_LABEL: Record<UserRole, string> = {
-  admin: "Admin",
-  it: "IT",
-  agent: "Agent",
-};
 
 export default function AppNav({ userName, role, extra }: AppNavProps) {
   const pathname = usePathname();
@@ -29,8 +28,8 @@ export default function AppNav({ userName, role, extra }: AppNavProps) {
 
   const links = [
     { href: "/", label: "Chat", show: true },
-    { href: "/reports", label: "Reports", show: role === "it" },
-    { href: "/agents", label: "Agents", show: role === "it" },
+    { href: "/reports", label: "Reports", show: canViewReports(role) },
+    { href: "/users", label: "Users", show: canManageUsers(role) },
   ];
 
   return (
@@ -58,9 +57,19 @@ export default function AppNav({ userName, role, extra }: AppNavProps) {
 
       <div className="flex items-center gap-3">
         {extra}
-        <span className="text-xs text-textMuted">
+        <span dir="auto" className="text-xs text-textMuted">
           {userName} · {ROLE_LABEL[role]}
         </span>
+        <Link
+          href="/change-password"
+          className={`rounded-lg px-2.5 py-1.5 text-xs transition-colors ${
+            pathname === "/change-password"
+              ? "bg-panelAlt text-textPrimary"
+              : "text-textMuted hover:bg-panelAlt hover:text-textPrimary"
+          }`}
+        >
+          Password
+        </Link>
         <button
           onClick={handleLogout}
           className="rounded-lg border border-border bg-panel px-3 py-1.5 text-sm font-medium text-textPrimary transition-colors hover:bg-panelAlt"
