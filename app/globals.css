@@ -2,6 +2,34 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Dark theme (default, same colors as before). Values are "R G B". */
+:root {
+  --c-surface: 15 15 16;
+  --c-panel: 23 23 24;
+  --c-panel-alt: 31 32 33;
+  --c-border: 42 43 44;
+  --c-accent: 16 163 127;
+  --c-accent-hover: 14 143 111;
+  --c-text-primary: 236 236 236;
+  --c-text-muted: 155 155 155;
+  --scrollbar-thumb: #3a3b3c;
+  color-scheme: dark;
+}
+
+/* Light theme */
+html[data-theme="light"] {
+  --c-surface: 255 255 255;
+  --c-panel: 247 247 248;
+  --c-panel-alt: 238 239 240;
+  --c-border: 217 218 220;
+  --c-accent: 14 143 111;
+  --c-accent-hover: 11 122 94;
+  --c-text-primary: 24 24 27;
+  --c-text-muted: 100 100 108;
+  --scrollbar-thumb: #c4c5c8;
+  color-scheme: light;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -18,8 +46,20 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background-color: #3a3b3c;
+  background-color: var(--scrollbar-thumb);
   border-radius: 999px;
+}
+
+/* Status colors that are too light to read on a white background. */
+html[data-theme="light"] .text-red-300,
+html[data-theme="light"] .text-red-400 {
+  color: #b91c1c;
+}
+html[data-theme="light"] .text-yellow-300 {
+  color: #a16207;
+}
+html[data-theme="light"] .text-green-300 {
+  color: #15803d;
 }
 
 .message-enter {

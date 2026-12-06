@@ -9,6 +9,7 @@ import {
   canManageUsers,
   canViewReports,
 } from "@/lib/auth/permissions";
+import ThemeToggle from "@/components/ThemeToggle";
 
 interface AppNavProps {
   userName: string;
@@ -57,6 +58,7 @@ export default function AppNav({ userName, role, extra }: AppNavProps) {
 
       <div className="flex items-center gap-3">
         {extra}
+        <ThemeToggle />
         <span dir="auto" className="text-xs text-textMuted">
           {userName} · {ROLE_LABEL[role]}
         </span>
